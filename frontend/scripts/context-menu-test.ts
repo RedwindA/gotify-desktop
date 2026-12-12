@@ -11,6 +11,8 @@ import { chromium } from "playwright-core";
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const cdp = process.env.WEBVIEW_CDP;
 const isMac = process.platform === "darwin";
+// Chrome on macOS sends a contextmenu event for the menu key but not Shift+F10.
+const menuKey = isMac && !cdp ? "ContextMenu" : "Shift+F10";
 let preview: ReturnType<typeof spawn> | undefined;
 let exited: Promise<void> | undefined;
 let temp: string | undefined;
@@ -44,17 +46,17 @@ try {
   const readClipboard = () => JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-Clipboard -Raw | ConvertTo-Json -Compress"], { encoding: "utf8", windowsHide: true }));
   if (!cdp) await page.evaluate(() => {
     const runtime = (window as any).mygo;
-    const original = runtime.call;
+    const original = runtime.callWith;
     (window as any).__copied = [];
-    // The preview has no clipboard. WebView2 instead exercises the native bridge.
-    runtime.call = function (method: string, ...args: unknown[]) {
+    // Generated bindings use callWith. In WebView2 we exercise the native bridge.
+    runtime.callWith = function (method: string, args: unknown[], options?: unknown) {
       if (method === "Desktop.CopyText") {
         (window as any).__copied.push(args[0]);
         return Promise.resolve();
       }
-      return original.call(this, method, ...args);
+      return original.call(this, method, args, options);
     };
-    (window as any).__restoreCopy = () => { runtime.call = original; };
+    (window as any).__restoreCopy = () => { runtime.callWith = original; };
   });
   try {
     assert.equal(await page.locator("body").evaluate((el) => !el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))), true, "blank space must suppress the native menu");
@@ -120,7 +122,7 @@ try {
     await page.getByRole("button", { name: /^(Copy text|复制文本)$/ }).waitFor();
     assert.equal(await page.getByRole("button", { name: /^(Message actions|消息操作)$/ }).count(), 0, "the reading pane has its actions as buttons, not a More menu");
     await card.focus();
-    await page.keyboard.press("Shift+F10");
+    await page.keyboard.press(menuKey);
     await copyAll.waitFor();
     await page.keyboard.press("Escape");
 
@@ -146,7 +148,7 @@ try {
     const openFieldMenu = async (start: number, end: number) => {
       await search.focus();
       await search.evaluate((el: HTMLInputElement, [a, b]) => el.setSelectionRange(a, b), [start, end]);
-      await page.keyboard.press("Shift+F10");
+      await page.keyboard.press(menuKey);
       await editMenu.waitFor();
     };
     assert.equal(await search.evaluate((el) => el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))), false, "the search field must not show the webview's menu");
@@ -181,7 +183,7 @@ try {
     assert.equal(await search.inputValue(), "CPU temp erature", "a paste from the menu is in the field's undo history");
     await search.fill("");
     assert.deepEqual(errors, []);
-    console.log(`PASS (${cdp ? "WebView2" : "preview"}): menu suppression, selection snapshot, stale/other-card selection, whole-message copy, reading-pane actions, repeated copy as image, Shift+F10 and the search field's edit menu`);
+    console.log(`PASS (${cdp ? "WebView2" : "preview"}): menu suppression, selection snapshot, stale/other-card selection, whole-message copy, reading-pane actions, repeated copy as image, ${menuKey} and the search field's edit menu`);
   } finally {
     if (!cdp) await page.evaluate(() => { (window as any).__restoreCopy?.(); delete (window as any).__restoreCopy; delete (window as any).__copied; });
   }

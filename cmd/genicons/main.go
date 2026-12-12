@@ -7,13 +7,13 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
 	"log"
 	"os"
 	"path/filepath"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -59,24 +59,18 @@ func main() {
 	}
 }
 
-func render(s string, size int, bg ui.Color) *image.RGBA {
+func writePNG(path, s string, size int) {
 	parsed, err := ui.ParseSVG([]byte(s))
 	if err != nil {
 		log.Fatal(err)
 	}
-	return ui.Render(func(c *ui.Context) {
-		t := *c.Theme()
-		t.Background = bg
-		c.SetTheme(&t)
-		ui.Box(c).Fill().Padding(0).Background(bg).Children(func() {
-			ui.Image(c, parsed).Size(float32(size), float32(size))
-		})
-	}, size, size, 1)
-}
-
-func writePNG(path, s string, size int) {
-	onWhite := render(s, size, ui.RGB(255, 255, 255))
-	onBlack := render(s, size, ui.RGB(0, 0, 0))
+	render := func(bg style.Color) *image.RGBA {
+		return ui.Render(func() {
+			ui.Image(parsed).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(bg))
+		}, size, size, 1)
+	}
+	onWhite := render(style.RGB(255, 255, 255))
+	onBlack := render(style.RGB(0, 0, 0))
 	out := image.NewNRGBA(onWhite.Rect)
 	for i := 0; i < len(out.Pix); i += 4 {
 		// white - black = 255 * (1 - alpha), black = color * alpha
@@ -90,7 +84,6 @@ func writePNG(path, s string, size int) {
 		}
 		out.Pix[i+3] = uint8(alpha)
 	}
-	_ = color.RGBA{}
 	var b bytes.Buffer
 	if err := png.Encode(&b, out); err != nil {
 		log.Fatal(err)

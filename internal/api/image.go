@@ -14,9 +14,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	_ "golang.org/x/image/bmp"  // ui.DecodeBitmap
+	_ "golang.org/x/image/webp" // ui.DecodeBitmap
 
 	"gotify-desktop/internal/i18n"
 	"gotify-desktop/internal/notify"
@@ -132,85 +136,107 @@ type messageShot struct {
 	scale  float32
 }
 
+// MyGo's native views share one graph with the update window. The desktop
+// uses it on the UI thread. The preview and tests have no event loop.
+var shotMu sync.Mutex
+
+func onShotUI(fn func()) {
+	if mygo.App.IsReady() {
+		mygo.RunOnMain(fn)
+		return
+	}
+	shotMu.Lock()
+	defer shotMu.Unlock()
+	fn()
+}
+
 // render draws the message shotWidth wide and as tall as it is.
 func (s *messageShot) render() (*image.RGBA, error) {
-	tt, err := s.tester()
+	var tt *ui.Tester
+	err := context.Canceled // RunOnMain drops its call if the app has quit
+	onShotUI(func() { tt, err = s.tester() })
 	if err != nil {
 		return nil, err
 	}
+	defer onShotUI(tt.Close)
+	// Only layout and disposal need the UI thread. Rasterize the finished
+	// frame here, on the caller's goroutine, like the PNG encoding.
 	return tt.Image(), nil
 }
 
-// tester lays the message out shotWidth wide and as tall as it is.
-func (s *messageShot) tester() (tt *ui.Tester, err error) {
+// tester lays the message out once to measure it, then at its full height.
+func (s *messageShot) tester() (_ *ui.Tester, err error) {
+	var tt *ui.Tester
 	// A Tester panics where a view would only log, as on duplicate keys.
 	defer func() {
 		if r := recover(); r != nil {
-			tt, err = nil, fmt.Errorf("cannot draw the message: %v", r)
+			err = fmt.Errorf("cannot draw the message: %v", r)
+		}
+		if err != nil && tt != nil {
+			tt.Close()
 		}
 	}()
 	scale := s.scale
 	if !(scale >= 1 && scale <= 4) {
 		scale = 1
 	}
-	var height float32
-	md := &markdown.Options{
-		WrapCode:  true,
-		CodeBlock: codeBlock,
-		Block:     s.imageParagraph,
-	}
-	view := func(c *ui.Context) {
-		col := ui.Column(c).Width(shotWidth).Padding(24).Gap(12).Background(c.Theme().Background)
-		col.Draw(func(_ *ui.Painter, r ui.Rect) { height = r.H })
+	var col ui.Element
+	view := func() {
+		if s.accent != "" {
+			c := ui.Current()
+			c.SetTheme(ui.Untrack(c.Theme).WithAccent(style.Hex(s.accent)))
+		}
+		col = ui.Column().Style(
+			style.Width(shotWidth), style.Padding(24), style.Gap(12), style.Background(style.Palette.Background),
+		)
 		col.Children(func() {
 			if s.markdown {
-				markdown.View(c, s.body, md)
+				markdown.View(s.body, &markdown.Options{
+					WrapCode:  true,
+					CodeBlock: codeBlock,
+					Block:     s.imageParagraph,
+				})
 			} else if s.body != "" {
-				ui.Text(c, s.body)
+				ui.Text(s.body)
 			}
 			if s.below != nil {
-				picture(c, s.below)
+				picture(s.below)
 			}
 		})
 	}
-	tt = ui.NewTester(view, shotWidth, 1)
-	tt.SetDark(s.dark)
-	if s.accent != "" {
-		tt.SetPreferences(ui.Preferences{Accent: ui.Hex(s.accent), ReduceMotion: true})
-	} else {
-		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	}
-	tt.Frame()
-	h := int(math.Ceil(float64(height)))
-	if h < 1 {
+	tt = ui.NewTesterWith(view, shotWidth, 1, ui.TesterOptions{Dark: s.dark, ReduceMotion: true})
+	h := float32(math.Ceil(float64(col.Bounds().H)))
+	if !(h >= 1) {
 		return nil, errors.New("the image is empty")
 	}
-	if px := float64(shotWidth) * float64(h) * float64(scale*scale); px > maxImagePixels {
+	// MyGo rounds each dimension up to a whole device pixel.
+	if math.Ceil(float64(shotWidth*scale))*math.Ceil(float64(h*scale)) > maxImagePixels {
 		return nil, errors.New(i18n.T("The message is too long for an image."))
 	}
-	tt.SetSize(shotWidth, h)
-	tt.SetScale(scale)
-	tt.Frame()
+	if scale != 1 {
+		tt.SetScale(scale)
+	}
+	tt.Resize(shotWidth, h)
 	return tt, nil
 }
 
 // imageParagraph draws a paragraph of images alone with the images
 // downloaded before, as markdown.View would once it loaded them, and
 // their descriptions where they did not load.
-func (s *messageShot) imageParagraph(c *ui.Context, d *parser.Document, i int) bool {
+func (s *messageShot) imageParagraph(d *parser.Document, i int) bool {
 	if d.Block(i).Kind != parser.Paragraph || !imagesOnly(d.Inlines(i)) {
 		return false
 	}
 	in := d.Inlines(i)
-	ui.Row(c).Wrap().Gap(8).AlignSelf(ui.Stretch).Children(func() {
+	ui.Row().Style(style.Wrap(true), style.Gap(8), style.AlignSelf(style.Stretch)).Children(func() {
 		for k := 0; k < len(in); k = in[k].Next {
 			if in[k].Kind != parser.Image {
 				continue
 			}
 			if bmp := s.images[in[k].Dest]; bmp != nil {
-				picture(c, bmp)
+				picture(bmp)
 			} else if alt := parser.PlainText(in[k+1 : in[k].Next]); alt != "" {
-				ui.Text(c, "["+alt+"]").TextColor(c.Theme().TextMuted)
+				ui.Text("[" + alt + "]").Style(style.TextColor(style.Palette.TextMuted))
 			}
 		}
 	})
@@ -218,24 +244,29 @@ func (s *messageShot) imageParagraph(c *ui.Context, d *parser.Document, i int) b
 }
 
 // picture shows an image as large as it is, at most as wide as the message.
-func picture(c *ui.Context, bmp *ui.Bitmap) {
+func picture(bmp *ui.Bitmap) {
 	w, h := bmp.Size()
-	img := ui.Image(c, bmp).Radius(4).MaxWidthPercent(100).AlignSelf(ui.Start)
+	img := ui.Image(bmp).Style(style.Radius(4), style.MaxWidth(style.Percent(100)), style.AlignSelf(style.Start))
 	if w > 0 && h > 0 {
-		img.AspectRatio(float32(w) / float32(h))
+		img.Style(style.AspectRatio(float32(w) / float32(h)))
 	}
 }
 
 // codeBlock draws a code block without its copy button, which the image
 // could not press.
-func codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
-	th := markdown.DefaultTheme(c.Theme())
-	box := ui.Column(c).Background(th.CodeBlockBackground).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).AlignSelf(ui.Stretch).Clip()
-	box.Children(func() {
+func codeBlock(b *markdown.CodeBlockView) {
+	th := markdown.DefaultTheme(ui.Untrack(ui.Current().Theme))
+	ui.Column().Style(
+		style.Background(th.CodeBlockBackground), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder),
+		style.Radius(th.CodeBlockRadius), style.AlignSelf(style.Stretch), style.Overflow(style.Clip),
+	).Children(func() {
 		if b.Language != "" {
-			ui.Text(c, b.Language).FontSize(0.8*th.FontSize).TextColor(th.Muted).Padding(0.35*th.FontSize, 0, 0, th.CodeBlockPadding*th.FontSize)
+			ui.Text(b.Language).Style(
+				style.FontSize(0.8*th.FontSize), style.TextColor(th.Muted),
+				style.Padding(0.35*th.FontSize, 0, 0, th.CodeBlockPadding*th.FontSize),
+			)
 		}
-		b.Body(c)
+		b.Body()
 	})
 }
 
