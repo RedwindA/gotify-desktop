@@ -7,20 +7,53 @@ import { parseMarkdown, type BlockNode, type InlineNode } from "@astryxdesign/co
  */
 const maxParsed = 256 * 1024;
 
-/**
- * A run with no space or markdown punctuation this long is no text to read:
- * an image's data, say. Above `maxParsed`, such runs go before the cut.
- */
-const unreadableRun = /[A-Za-z0-9+/=%:;,.-]{1000,}/g;
+/** A destination at least this long is no address to read: an image's data, say. */
+const longDestination = 1000;
+
+/** A reference definition's destination (and title) at least `longDestination` long. */
+const longReference = new RegExp(`^( {0,3}\\[[^\\]\\n]+\\]:[ \\t]*)[^\\n]{${longDestination},}`, "gm");
 
 /**
- * The blocks of a markdown body. A body above `maxParsed` loses its unreadable
- * runs, then is cut at a line break (a link's or image's destination never spans
- * one), else at a space.
+ * The body with each long link or image destination made `x`, so that what is
+ * left is the text (and short of `maxParsed`, or cut where no destination spans
+ * the cut). An inline destination runs from its `](` to the `)` that closes it,
+ * over spaces and line breaks (a data image may be wrapped), but not over a blank
+ * line. One pass: each `(` is matched to its `)` with a stack.
+ */
+function withoutLongDestinations(body: string): string {
+  const src = body.replace(longReference, "$1x");
+  const cuts: [number, number][] = [];
+  const open: number[] = [];
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") i++;
+    else if (c === "(") open.push(i);
+    else if (c === ")") {
+      const from = open.pop();
+      if (from !== undefined && src[from - 1] === "]" && i - from - 1 >= longDestination) cuts.push([from + 1, i]);
+    } else if (c === "\n" && open.length > 0 && /^\n[ \t]*\n/.test(src.slice(i, i + 64))) open.length = 0;
+  }
+  if (cuts.length === 0) return src;
+  // An inner destination closes before the one around it: keep the outer ones.
+  cuts.sort((a, b) => a[0] - b[0]);
+  const parts: string[] = [];
+  let last = 0;
+  for (const [from, to] of cuts) {
+    if (from < last) continue;
+    parts.push(src.slice(last, from), "x");
+    last = to;
+  }
+  parts.push(src.slice(last));
+  return parts.join("");
+}
+
+/**
+ * The blocks of a markdown body. A body above `maxParsed` loses its long
+ * destinations, then, still long, is cut at a line break, else at a space.
  */
 function bodyBlocks(body: string): BlockNode[] {
   if (body.length <= maxParsed) return parseMarkdown(body);
-  const src = body.replace(unreadableRun, "");
+  const src = withoutLongDestinations(body);
   if (src.length <= maxParsed) return parseMarkdown(src);
   let cut = src.lastIndexOf("\n", maxParsed);
   if (cut <= 0) cut = src.lastIndexOf(" ", maxParsed);

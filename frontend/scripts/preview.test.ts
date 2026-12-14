@@ -80,6 +80,37 @@ describe("previewText", () => {
     expect(words).not.toMatch(/[[\]()]/);
   });
 
+  test("keeps any kind of image data out of a body past the parsed size", () => {
+    const size = 300 * 1024;
+    const svg = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'>${"<rect x='1' y='2' fill='rgb(0,0,0)'/>".repeat(size / 36)}</svg>`;
+    const encoded = `data:image/svg+xml,%3Csvg%3E${"%3Crect%20fill='rgb(0,0,0)'/%3E".repeat(size / 31)}%3C/svg%3E`;
+    const base64url = `data:image/png;base64,${"AB_c-d".repeat(size / 6)}`;
+    const wrapped = `data:image/png;base64,${"QUFB".repeat(19).concat("\n").repeat(size / 77)}`;
+    for (const data of [svg, encoded, base64url, wrapped]) {
+      const kind = data.slice(0, 30);
+      expect(previewText(`![chart](${data})\n\nCPU normal`, true), kind).toBe("CPU normal");
+      expect(previewText(`CPU normal\n\n![chart](${data})`, true), kind).toBe("CPU normal");
+      expect(previewText(`![chart](<${data}>)\n\nCPU normal`, true), kind).toBe("CPU normal");
+    }
+    const png = `data:image/png;base64,${"AAAA".repeat(size / 4)}`;
+    expect(previewText(`![plot][p]\n\nBackup complete\n\n[p]: ${png}`, true)).toBe("Backup complete");
+    expect(previewText(`![plot][p]\n\nBackup complete\n\n[p]: ${png} "the plot"`, true)).toBe("Backup complete");
+  });
+
+  test("keeps readable long text in a body past the parsed size", () => {
+    const url = `https://example.com/${"a".repeat(1200)}`;
+    const preview = previewText(`See ${url} now\n\n${"log line\n".repeat(40000)}`, true);
+    expect(preview.startsWith(`See ${url} now log line`)).toBe(true);
+  });
+
+  test("stays fast on large bodies of long runs and unclosed parentheses", () => {
+    const runs = `${"a".repeat(999)}\n`.repeat(1000) + "](x ( ".repeat(100000) + `${"/".repeat(500)} `.repeat(2000);
+    expect(runs.length).toBeGreaterThan(256 * 1024);
+    const start = performance.now();
+    previewText(runs, true);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   test("reads log-style lines as text, not as reference definitions", () => {
     expect(previewText("[INFO]: backup done", true)).toBe("[INFO]: backup done");
     expect(previewText("[ERROR]: disk full on /dev/sda1", true)).toBe("[ERROR]: disk full on /dev/sda1");
