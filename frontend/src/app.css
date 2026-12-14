@@ -516,7 +516,10 @@ html[data-material="sidebar"] .astryx-app-shell [role="main"] {
   padding: 24px;
 }
 
-.msg-row > div {
+/* The row's menu trigger, not the menu's popover beside it: at the full width
+   the popover fits no anchored position, and its fallback spans the window
+   with the menu at its left edge, away from the pointer. */
+.msg-row > div:not([popover]) {
   width: 100%;
   min-width: 0;
 }
