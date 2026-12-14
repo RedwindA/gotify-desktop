@@ -1,10 +1,31 @@
 import { parseMarkdown, type BlockNode, type InlineNode } from "@astryxdesign/core/Markdown/parser";
 
 /**
- * A long body is cut before it is parsed: the list shows one line of it.
- * Text past the cut may show a marker whose closing half was cut off.
+ * The most of a markdown body that is parsed. Astryx parses a body in time
+ * linear in its length (about 6-35ms a megabyte), so the list reads the whole
+ * body, as the reading pane does, short of one far past any message's text.
  */
-const maxParsed = 4000;
+const maxParsed = 256 * 1024;
+
+/**
+ * A run with no space or markdown punctuation this long is no text to read:
+ * an image's data, say. Above `maxParsed`, such runs go before the cut.
+ */
+const unreadableRun = /[A-Za-z0-9+/=%:;,.-]{1000,}/g;
+
+/**
+ * The blocks of a markdown body. A body above `maxParsed` loses its unreadable
+ * runs, then is cut at a line break (a link's or image's destination never spans
+ * one), else at a space.
+ */
+function bodyBlocks(body: string): BlockNode[] {
+  if (body.length <= maxParsed) return parseMarkdown(body);
+  const src = body.replace(unreadableRun, "");
+  if (src.length <= maxParsed) return parseMarkdown(src);
+  let cut = src.lastIndexOf("\n", maxParsed);
+  if (cut <= 0) cut = src.lastIndexOf(" ", maxParsed);
+  return parseMarkdown(src.slice(0, cut > 0 ? cut : maxParsed));
+}
 
 function inlineText(nodes: InlineNode[], out: string[]) {
   for (const node of nodes) {
@@ -63,7 +84,7 @@ export function previewText(body: string, markdown: boolean): string {
   let text = body;
   if (markdown) {
     const out: string[] = [];
-    blockText(parseMarkdown(body.slice(0, maxParsed)), out);
+    blockText(bodyBlocks(body), out);
     text = out.join("");
   }
   return text.replace(/\s+/g, " ").trim();
