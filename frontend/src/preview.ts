@@ -14,30 +14,69 @@ const longDestination = 1000;
 const definitionTail = /^(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$/;
 
 /**
- * The line with its destination made `x`, when it is a reference definition, as
- * Astryx reads one (`[id]: dest "title"`, no `^` label), with a long destination.
- * Any other line, such as a long log line `[ERROR]: …`, stays as it is.
+ * Where the destination of a reference definition lies in a line that has the
+ * shape of one, as Astryx reads it (`[id]: dest "title"`, no `^` label), else null.
  */
-function shortenedDefinition(line: string): string {
+function definitionDestination(line: string): [number, number] | null {
   let i = 0;
   while (i < 3 && line[i] === " ") i++;
-  if (line[i] !== "[" || line[i + 1] === "^") return line;
+  if (line[i] !== "[" || line[i + 1] === "^") return null;
   // The label ends at its first unescaped "]", which ":" follows.
   let label = i + 1;
   while (label < line.length && line[label] !== "]") label += line[label] === "\\" ? 2 : 1;
-  if (label === i + 1 || label - i > 1000 || line[label + 1] !== ":") return line;
+  if (label === i + 1 || label - i > 1000 || line[label + 1] !== ":") return null;
   let from = label + 2;
   while (line[from] === " " || line[from] === "\t") from++;
   let to: number;
   if (line[from] === "<") {
     to = line.indexOf(">", from) + 1;
-    if (to === 0) return line;
+    if (to === 0) return null;
   } else {
     to = from;
     while (to < line.length && line[to] !== " " && line[to] !== "\t") to++;
   }
-  if (to - from < longDestination || !definitionTail.test(line.slice(to))) return line;
-  return `${line.slice(0, from)}x${line.slice(to)}`;
+  return to > from && definitionTail.test(line.slice(to)) ? [from, to] : null;
+}
+
+const fenceLine = /^ {0,3}(`{3,}|~{3,})/;
+const headingOrBreak = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
+
+/**
+ * The lines with the destination of each long reference definition made `x`.
+ * Like the parser, it takes a definition only where a block may start: first,
+ * after a blank line, a definition, a heading, a rule or a closed fence (never
+ * inside a paragraph, where `[request]: {…}` is text).
+ */
+function withoutLongDefinitions(lines: string[]): string[] {
+  let atBoundary = true;
+  let fence = "";
+  return lines.map((line) => {
+    if (fence) {
+      const close = fenceLine.exec(line);
+      if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length && line.trim() === close[0].trim()) {
+        fence = "";
+        atBoundary = true;
+      }
+      return line;
+    }
+    const open = fenceLine.exec(line);
+    if (open) {
+      fence = open[1]!;
+      atBoundary = false;
+      return line;
+    }
+    if (line.trim() === "") {
+      atBoundary = true;
+      return line;
+    }
+    const destination = atBoundary ? definitionDestination(line) : null;
+    if (destination) {
+      const [from, to] = destination;
+      return to - from >= longDestination ? `${line.slice(0, from)}x${line.slice(to)}` : line;
+    }
+    atBoundary = headingOrBreak.test(line);
+    return line;
+  });
 }
 
 /** Whether a blank line starts just past the line break at `i`. */
@@ -55,11 +94,7 @@ function blankLineAfter(src: string, i: number): boolean {
  * line. One pass: each `(` is matched to its `)` with a stack.
  */
 function withoutLongDestinations(body: string): string {
-  const src = body
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => (line.length >= longDestination && line.includes("]:") ? shortenedDefinition(line) : line))
-    .join("\n");
+  const src = withoutLongDefinitions(body.replace(/\r\n?/g, "\n").split("\n")).join("\n");
   const cuts: [number, number][] = [];
   const open: number[] = [];
   for (let i = 0; i < src.length; i++) {
