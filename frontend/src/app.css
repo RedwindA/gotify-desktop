@@ -460,10 +460,9 @@ html[data-material="sidebar"] .astryx-app-shell [role="main"] {
   flex-direction: column;
 }
 
+/* Its width comes from the resize handle beside it. */
 .msg-split.is-wide .msg-list-pane {
-  flex: 0 0 clamp(300px, 36%, 420px);
-  width: clamp(300px, 36%, 420px);
-  border-inline-end: 1px solid var(--color-border);
+  flex: 0 0 auto;
 }
 
 .msg-split:not(.is-wide) .msg-list-pane,
@@ -516,7 +515,10 @@ html[data-material="sidebar"] .astryx-app-shell [role="main"] {
   padding: 24px;
 }
 
-.msg-row > div {
+/* The row's menu trigger, not the menu's popover beside it: at the full width
+   the popover fits no anchored position, and its fallback spans the window
+   with the menu at its left edge, away from the pointer. */
+.msg-row > div:not([popover]) {
   width: 100%;
   min-width: 0;
 }

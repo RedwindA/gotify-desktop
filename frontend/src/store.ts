@@ -67,7 +67,7 @@ export function go(r: Route) {
 // The app's screenshot mode (?screenshots) shares the storage of the installed
 // app, maybe running beside it, and leaves its route alone.
 const routeKey = "route";
-const remembers = !new URLSearchParams(location.search).has("screenshots");
+export const remembers = !new URLSearchParams(location.search).has("screenshots");
 
 function remember(hash: string) {
   if (!remembers) return;

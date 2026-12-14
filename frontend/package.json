@@ -15,6 +15,7 @@
     "test:selection": "bun scripts/selection-test.ts",
     "test:commands": "bun scripts/commands-test.ts",
     "test:sidebar-order": "bun scripts/sidebar-order-test.ts",
+    "test:split-width": "bun scripts/split-width-test.ts",
     "test:idle-animation": "bun scripts/idle-animation-test.ts",
     "screenshots": "node scripts/screenshots.ts"
   },

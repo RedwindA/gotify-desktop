@@ -75,9 +75,14 @@ try {
     const list = page.getByRole("listbox");
     const copySelected = list.getByRole("menuitem", { name: /^(Copy selected text|复制选中文字)$/ });
     const copyAll = list.getByRole("menuitem", { name: /^(Copy text|复制文本)$/ });
+    const cardBox = (await card.boundingBox())!;
     await card.click({ button: "right" });
     await copyAll.waitFor();
     assert.equal(await copySelected.count(), 0, "no selection must not offer selected-text copy");
+    // The menu opens at the pointer (the card's center), not stretched across the window (#18).
+    const menuBox = (await list.getByRole("menu").boundingBox())!;
+    assert.ok(Math.abs(menuBox.x - (cardBox.x + cardBox.width / 2)) <= 8, `the row menu must open at the pointer (${cardBox.x + cardBox.width / 2}), not at x=${menuBox.x}`);
+    assert.ok(menuBox.width <= 320, `the row menu must keep the width of its items, not ${menuBox.width}px`);
     await page.keyboard.press("Escape");
     const text = card.locator(".selectable").first();
     const expected = await text.evaluate((el) => {
