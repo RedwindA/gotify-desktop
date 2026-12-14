@@ -2,6 +2,12 @@
 
 The section of each version is used for the update window and GitHub Release notes.
 
+## 0.3.13
+
+- In a wide window, drag the divider between the message list and the reading pane to resize the list. The app remembers the width and leaves room for the reading pane's actions.
+- Message previews now show escaped Markdown characters as they appear in the reading pane. For example, `backup\_daily` displays as `backup_daily`. Plain-text previews keep underscores and other punctuation.
+- Right-clicking a message in the list opens its menu next to the pointer.
+
 ## 0.3.12
 
 - Markdown messages show images embedded in the message itself, such as `![](data:image/jpeg;base64,...)`, as Gotify's web UI does, and Copy as image includes them. PNG, JPEG, GIF, WebP, AVIF and BMP show; SVG stays hidden.
