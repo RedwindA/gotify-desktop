@@ -3,6 +3,8 @@ import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { HStack, Layout, LayoutContent, LayoutHeader, VStack } from "@astryxdesign/core/Layout";
 import { MobileNavToggle } from "@astryxdesign/core/MobileNav";
+import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
+import { percent, pixel } from "@astryxdesign/core/Resizable/utils";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
@@ -19,7 +21,7 @@ import { PermissionBanner, usePermissionProblem } from "./PermissionBanner";
 import { FieldMenu } from "./FieldMenu";
 import { useT } from "./i18n";
 import { statusText } from "./Sidebar";
-import { clearNavTarget, confirm, errorText, findServer, useNavTarget, useNow } from "./store";
+import { clearNavTarget, confirm, errorText, findServer, remembers, useNavTarget, useNow } from "./store";
 
 const pageSize = 100;
 const markReadDelay = 1200;
@@ -31,6 +33,14 @@ const rowOverscan = 6;
 const loadMoreAhead = 10;
 // The list and the reading pane share the page once it is at least this wide.
 const splitAt = 720;
+// The list's width beside the reading pane, which a drag of its edge changes:
+// at first 36% of the page within 300–420px, and never more than 60% of it,
+// so the reading pane keeps room.
+const listWidth = {
+  defaultSize: percent(36, { max: pixel(420) }),
+  minSize: 300,
+  maxSize: "60%",
+} as const;
 
 const isMac = /Mac/.test(navigator.userAgent);
 
@@ -249,6 +259,8 @@ export interface MessagesPageProps {
 export function MessagesPage({ state, serverId, appId, onRelogin, onError }: MessagesPageProps) {
   const t = useT();
   const [pageEl, setPageEl] = useState<HTMLDivElement | null>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const listSize = useResizable({ ...listWidth, containerRef: splitRef, autoSaveId: remembers ? "message-list-width" : undefined });
   const [pageWidth, setPageWidth] = useState(0);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -787,9 +799,9 @@ export function MessagesPage({ state, serverId, appId, onRelogin, onError }: Mes
       }
       content={
         <LayoutContent padding={0} isScrollable={false} className="msg-body">
-          <div className={"msg-split" + (wide ? " is-wide" : "")}>
+          <div ref={splitRef} className={"msg-split" + (wide ? " is-wide" : "")}>
             {showList && (
-              <div className="msg-list-pane">
+              <div className="msg-list-pane" style={wide ? { width: listSize.size } : undefined}>
                 {wide && (
                   <>
                     <HStack gap={2} vAlign="center" className="msg-toolbar msg-pane-bar titlebar">
@@ -886,6 +898,7 @@ export function MessagesPage({ state, serverId, appId, onRelogin, onError }: Mes
                 </div>
               </div>
             )}
+            {wide && <ResizeHandle direction="horizontal" hasDivider isAlwaysVisible={false} label={t.resizeMessageList} resizable={listSize.props} />}
             {showReading && (
               <div className="msg-read-pane">
                 {wide && !(selectedMsg && !multi) && <div className="msg-view-bar" />}
