@@ -38,7 +38,7 @@ What the web UI still does better: it needs no install, works from any device wi
 
 ## Installing
 
-Download the package for your system from [Releases](../../releases): the setup `.exe` for Windows, the `.dmg` for macOS, the `.deb` or the `.tar.gz` with `install.sh` for Linux.
+Download the package for your system from [Releases](../../releases): the setup `.exe` for Windows, the `.dmg` for macOS, the `.deb`, the `.AppImage` or the `.tar.gz` with `install.sh` for Linux. The AppImage uses the system's GTK 3 and WebKitGTK 4.1, like the other Linux packages, and does not update itself: AppImageUpdate or a manager such as Gear Lever updates it.
 
 The builds are not signed, so the system warns the first time you open them:
 
