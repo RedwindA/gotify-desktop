@@ -7,6 +7,8 @@ const maxPreview = 2000;
 /** One line of text, its whitespace collapsed, that takes no more once it is full. */
 class Line {
   text = "";
+  /** The images passed, which have no text but take the parser time. */
+  images = 0;
 
   get full() {
     return this.text.length >= maxPreview;
@@ -52,7 +54,10 @@ function inlineText(nodes: InlineNode[], out: Line, inLink = false) {
       case "break":
         out.add(" ");
         break;
-      // Images and citations have no text in the line.
+      case "image":
+        out.images++;
+        break;
+      // Citations have no text in the line.
     }
   }
 }
@@ -83,73 +88,117 @@ function blockText(blocks: BlockNode[], out: Line) {
           }
         }
         break;
-      // Code blocks, rules and images have no text in the line.
+      case "image":
+        out.images++;
+        break;
+      // Code blocks and rules have no text in the line.
     }
     out.add(" ");
   }
 }
 
-/** A body up to this long is parsed without a trial. */
-const noTrial = 2048;
+/** The lines of a body that are parsed first, and the most that are. */
+const firstLines = 32;
+const mostLines = 32 * 1024;
 
-/** The milliseconds that trials may take before a body counts as slow. */
-const trialTime = 200;
+/** The characters that fill a row, however wide: with these, no more lines are parsed. */
+const enoughText = 400;
+
+/** Where a body's first `count` lines end: at a blank line if one follows soon, as no link or emphasis spans it. */
+function startOf(body: string, count: number): number {
+  let end = 0;
+  let counted = 0;
+  for (let line = 0; line < count * 2; line++) {
+    const next = body.indexOf("\n", end);
+    if (next < 0) return line < count ? body.length : counted;
+    if (line >= count && body.slice(end, next).trim() === "") return end;
+    end = next + 1;
+    if (line < count) counted = end;
+  }
+  return counted;
+}
+
+const labelPattern = /\[([^[\]]+)]/g;
+const definition = /^ {0,3}\[([^[\]]+)]:[ \t]*(?:<[^<>]*>|\S+)(?:[ \t]+["'(].*)?[ \t\r]*$/;
+/** The lines a definition may follow: a blank one, a heading or a rule (or another definition, and its title). */
+const beforeDefinition = /^(?:[ \t\r]*$| {0,3}(?:#{1,6}[ \t]|([-*_])(?:[ \t]*\1){2,}[ \t\r]*$))/;
+const definitionTitle = /^ {0,3}["'(]/;
+const labelKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+
+interface Definition {
+  label: string;
+  line: string;
+  at: number;
+}
+
+/** A body's reference definitions, the first for each label, which is the one that counts. */
+function definitionsOf(body: string): Definition[] {
+  const found = new Map<string, Definition>();
+  let atStart = true;
+  for (let at = 0, next: number; at < body.length; at = next + 1) {
+    next = body.indexOf("\n", at);
+    if (next < 0) next = body.length;
+    const line = body.slice(at, next);
+    const match: RegExpExecArray | null = atStart ? definition.exec(line) : null;
+    const label = match ? labelKey(match[1]!) : "";
+    if (match && !found.has(label)) found.set(label, { label, line, at });
+    atStart = match !== null || beforeDefinition.test(line) || (atStart && definitionTitle.test(line));
+  }
+  return [...found.values()];
+}
+
+/** A heading between the definitions put before a body's start, whose own text must not show, and that start. */
+const startMark = "\uE000";
+
+/** An image whose data goes on past the lines parsed, which so far reads as text. */
+const openImage = /!?\[[^[\]]*]\(\s*<?data:/i;
 
 /**
- * Whether the parser is too slow on a body for a row of the list. Its time
- * mostly follows the length, but it reads some lists and quotes again for every
- * few lines (36KB can take seconds, 1MB all memory). Only lines without a blank
- * one between them add up so, and which do is up to the parser. So this parses
- * ever longer starts of each such run, and gives up once that took too long,
- * well before the rest could take much longer. The trials are only timed: what
- * a cut leaves of an image never shows.
+ * The text of a markdown body's start, as the reading pane renders it. The parser
+ * reads some lists and quotes again for every few lines (36KB can take seconds),
+ * so it gets only as many lines as it takes to fill a row. That is few, unless a
+ * code block or an image's data comes before the text.
  */
-function isSlowToParse(body: string): boolean {
-  if (body.length <= noTrial) return false;
-  const start = performance.now();
-  for (const run of body.split(/\n[ \t\r]*\n/)) {
-    for (let size = noTrial, end = 0; end < run.length; size = end * 1.25) {
-      end = run.indexOf("\n", size) + 1 || run.length;
-      parseMarkdown(run.slice(0, end));
-      if (performance.now() - start > trialTime) return true;
+function markdownText(body: string): Line {
+  let best = new Line();
+  let definitions: Definition[] | undefined;
+  for (let count = firstLines; ; count *= 2) {
+    const end = startOf(body, count);
+    const cut = end < body.length;
+    let source = body.slice(0, end);
+    const labels = new Set(cut ? Array.from(source.matchAll(labelPattern), (m) => labelKey(m[1]!)) : []);
+    if (labels.size > 0) {
+      // The definitions past the cut that the start uses go before it: after it, an open fence would take them.
+      definitions ??= definitionsOf(body);
+      const later = definitions.filter(({ label, at }) => at >= end && labels.has(label));
+      if (later.length > 0) source = [...later.map(({ line }) => line), `# ${startMark}`, source].join("\n\n");
     }
+    let blocks: BlockNode[];
+    try {
+      blocks = parseMarkdown(source);
+    } catch {
+      // The parser runs out of stack on an item of some 125,000 lines. One
+      // message must not take the list down with it.
+      return best;
+    }
+    const mark = blocks.findIndex((block) => block.type === "heading" && block.children.some((node) => node.type === "text" && node.content === startMark));
+    const line = new Line();
+    blockText(blocks.slice(mark + 1), line);
+    if (!cut) return line;
+    const open = line.text.search(openImage);
+    if (open >= 0) line.text = line.text.slice(0, open);
+    best = line;
+    if (line.text.length >= enoughText || line.images >= enoughText || count >= mostLines) return line;
   }
-  return false;
-}
-
-/** The text of a body by patterns alone, for one the parser cannot take: roughly what it renders. */
-function roughText(body: string): string {
-  return body
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[[^\]]*]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]*)]\([^)]*\)/g, "$1")
-    .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ")
-    .replace(/\s*\|\s*/g, " ")
-    .replace(/[#*_>]+/g, "");
-}
-
-function markdownText(body: string, out: Line) {
-  try {
-    if (!isSlowToParse(body)) return blockText(parseMarkdown(body), out);
-  } catch {
-    // The parser runs out of stack on an item of some 125,000 lines. One
-    // message must not take the list down with it.
-  }
-  out.add(roughText(body));
 }
 
 /**
  * One line of a body for the list. Markdown shows the text it renders, without
  * its markers and escapes (`snake\_case` reads snake_case); a plain body shows as it is.
- *
- * The body is parsed whole, as the reading pane does, and only the text taken
- * from it is limited: a cut or a rewrite of the markdown itself can leave half
- * an image's data as text.
  */
 export function previewText(body: string, markdown: boolean): string {
+  if (markdown) return markdownText(body).toString();
   const line = new Line();
-  if (markdown) markdownText(body, line);
-  else line.add(body);
+  line.add(body);
   return line.toString();
 }

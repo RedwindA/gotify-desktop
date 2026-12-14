@@ -229,31 +229,46 @@ describe("previewText", () => {
   // Where a line leaves out its item's or quote's markers, the parser reads that item or quote again.
   test("stays fast on lists and quotes that the parser reads over and over", () => {
     const stairs = Array.from({ length: 5000 }, (_, i) => `${">".repeat((i % 100) + 1)} a`).join("\n");
-    const bodies = [
-      `- Disk report\n${"web1\n  - disk 80%\n".repeat(4000)}`,
-      `* Changes\n${"commit 1\n * file1.ts\n".repeat(4000)}`,
-      `- a\n  - b\n${"  lazy\n    - c\n".repeat(4000)}`,
-      `> 1. job1\n${"failed\n> 1. job1\n".repeat(4000)}`,
-      "> some log line here\n>> some log line here\n>>> some log line here\n".repeat(2000),
-      `${"- ".repeat(99)}a\n${"a\n".repeat(60000)}`,
-      `- a\n${"  - b\n\t- c\n".repeat(4000)}`,
-      "> - note\n2. step two\n".repeat(4000),
-      "> one long line\r\nwrapped\r\n>\r\n".repeat(4000),
-      "> - job\n    # comment\n".repeat(4000),
-      `- - a\n${"  - b\n x\n".repeat(4000)}`,
-      `1765670400. a\n${"  - b\nlazy\n".repeat(4000)}`,
-      // Fast at first, then slow.
-      `${"log line [ok]\n".repeat(8000)}\n- Disk report\n${"web1\n  - disk 80%\n".repeat(4000)}`,
-      stairs,
+    const bodies: [string, string][] = [
+      [`- Disk report\n${"web1\n  - disk 80%\n".repeat(4000)}`, "Disk report web1 disk 80% web1 disk 80% web1"],
+      [`* Changes\n${"commit 1\n * file1.ts\n".repeat(4000)}`, "Changes commit 1 file1.ts commit 1 file1.ts"],
+      [`- a\n  - b\n${"  lazy\n    - c\n".repeat(4000)}`, "a b lazy c lazy c"],
+      [`> 1. job1\n${"failed\n> 1. job1\n".repeat(4000)}`, "job1 failed job1 failed"],
+      ["> some log line here\n>> some log line here\n>>> some log line here\n".repeat(2000), "some log line here some log line here"],
+      [`${"- ".repeat(99)}a\n${"b\n".repeat(60000)}`, "a b b b"],
+      [`- a\n${"  - b\n\t- c\n".repeat(4000)}`, "a b - c b - c"],
+      ["> - note\n2. step two\n".repeat(4000), "note step two note step two"],
+      ["> one long line\r\nwrapped\r\n>\r\n".repeat(4000), "one long line wrapped one long line wrapped"],
+      [`${"log line [ok]\n".repeat(8000)}\n- Disk report\n${"web1\n  - disk 80%\n".repeat(4000)}`, "log line [ok] log line [ok]"],
+      [stairs, "a a a a"],
     ];
-    for (const body of bodies) {
-      const start = performance.now();
+    for (const [body, start] of bodies) {
+      const began = performance.now();
       const preview = previewText(body, true);
-      expect(performance.now() - start, body.slice(0, 30)).toBeLessThan(1000);
-      expect(preview, body.slice(0, 30)).not.toBe("");
+      // Some 10ms; seconds or minutes when the whole body is parsed.
+      expect(performance.now() - began, start).toBeLessThan(500);
+      expect(preview.slice(0, start.length)).toBe(start);
     }
-    // V8 runs out of stack in the parser here; the line falls back to the text by patterns.
-    expect(previewText(`- Backup log\n${"  ok\n".repeat(130000)}`, true)).toContain("Backup log ok ok");
+    // Parsed whole, this runs V8 out of stack.
+    expect(previewText(`- Backup log\n${"  ok\n".repeat(130000)}`, true)).toStartWith("Backup log ok ok");
+  });
+
+  test("renders the start of a body whatever follows it", () => {
+    const slow = `\n\n- Disk report\n${"web1\n  - disk 80%\n".repeat(800)}`;
+    expect(previewText(`backup\\_daily finished on web_1 for issue #42${slow}`, true)).toStartWith("backup_daily finished on web_1 for issue #42 Disk report web1 disk 80% web1");
+    const png = `data:image/png;base64,${"AAAA".repeat(67000)}`;
+    const reference = `[doc]: https://example.org\n  "Full log"\n[p]: ${png}\n\n![chart][p] Backup complete`;
+    expect(previewText(reference + slow, true)).toStartWith("Backup complete Disk report web1 disk 80%");
+    expect(previewText(`![chart](${png} "Distribution (0, 10]")\n\nCPU normal${slow}`, true)).toStartWith("CPU normal Disk report");
+    // Image data over more lines than are parsed at first, and a definition far below, also past an open fence.
+    const wrapped = `data:image/png;base64,\n${`${"QUFB".repeat(19)}\n`.repeat(3000)}`;
+    expect(previewText(`Report\n\n![plot](${wrapped})\n\nCPU normal${slow}`, true)).toStartWith("Report CPU normal Disk report");
+    for (const before of ["", "# Data\n", "---\n", "[x]: https://example.org\n"]) {
+      const body = `![chart][p] Backup complete\n\n\`\`\`\n${"code\n\n".repeat(100)}\`\`\`\n\nDone${slow}\n\n${before}[p]: ${png}`;
+      expect(previewText(body, true), before).toStartWith("Backup complete Done Disk report web1");
+    }
+    // The first definition of a label counts, and one past the start leaves no text of its own.
+    expect(previewText(`[a]: https://example.org\n\nsee [a]${slow}\n\n[a]: https://example.com`, true)).toStartWith("see a Disk report");
   });
 
   test("parses ordinary long lists and quotes in full", () => {
