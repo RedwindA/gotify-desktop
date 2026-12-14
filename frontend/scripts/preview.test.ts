@@ -267,6 +267,17 @@ describe("previewText", () => {
       const body = `![chart][p] Backup complete\n\n\`\`\`\n${"code\n\n".repeat(100)}\`\`\`\n\nDone${slow}\n\n${before}[p]: ${png}`;
       expect(previewText(body, true), before).toStartWith("Backup complete Done Disk report web1");
     }
+    // Brackets in the alternative text, plain and escaped.
+    for (const alt of ["chart [web1]", "chart \\[web1\\]", "a [b [c]] d"]) {
+      expect(previewText(`![${alt}](data:image/png;base64,${`${"AAAA".repeat(19)}\n`.repeat(200)})\n\nBackup complete`, true), alt).toBe("Backup complete");
+    }
+    // What looks like a definition in a code block is none; one after it is.
+    const log = `[INFO] Backup complete, see [doc]\n\n${"log line ok and done\n".repeat(80)}`;
+    for (const code of ["```txt\n\n[INFO]: something\n```", "~~~\n\n[INFO]: something\n```\n\n[INFO]: more\n~~~", "1. step\n   ```\n   [INFO]: something\n   ```"]) {
+      expect(previewText(`${log}\n${code}`, true), code).toStartWith("[INFO] Backup complete, see [doc] log line ok");
+      expect(previewText(`${log}\n${code}\n\n[doc]: https://example.org`, true), code).toStartWith("[INFO] Backup complete, see doc log line ok");
+      expect(previewText(`${log}\n${code}\n\n[info]: https://example.org`, true), code).toStartWith("INFO Backup complete, see [doc] log line ok");
+    }
     // The first definition of a label counts, and one past the start leaves no text of its own.
     expect(previewText(`[a]: https://example.org\n\nsee [a]${slow}\n\n[a]: https://example.com`, true)).toStartWith("see a Disk report");
   });

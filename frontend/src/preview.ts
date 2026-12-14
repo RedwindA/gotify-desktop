@@ -118,12 +118,17 @@ function startOf(body: string, count: number): number {
   return counted;
 }
 
-const labelPattern = /\[([^[\]]+)]/g;
-const definition = /^ {0,3}\[([^[\]]+)]:[ \t]*(?:<[^<>]*>|\S+)(?:[ \t]+["'(].*)?[ \t\r]*$/;
-/** The lines a definition may follow: a blank one, a heading or a rule (or another definition, and its title). */
-const beforeDefinition = /^(?:[ \t\r]*$| {0,3}(?:#{1,6}[ \t]|([-*_])(?:[ \t]*\1){2,}[ \t\r]*$))/;
-const definitionTitle = /^ {0,3}["'(]/;
+const labelPattern = /\[((?:\\.|[^\\[\]])+)]/g;
 const labelKey = (label: string) => label.trim().replace(/\s+/g, " ").toLowerCase();
+
+// The lines that tell where a definition may be, as the parser reads them.
+const definition = /^ {0,3}\[([^\]^](?:\\.|[^\]\\])*)]:[ \t]*(?:<[^<>]*>|\S+)([ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t\r]*$/;
+const definitionTitle = /^ {0,3}(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t\r]*$/;
+const heading = /^ {0,3}#{1,6}(?:[ \t\r]|$)/;
+const rule = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t\r]*$/;
+const listItem = /^( {0,9})(?:[-*+]|\d+[.)])( +)/;
+const fenceStart = /^ {0,3}(`{3,}|~{3,})/;
+const fenceEnd = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
 
 interface Definition {
   label: string;
@@ -131,18 +136,54 @@ interface Definition {
   at: number;
 }
 
-/** A body's reference definitions, the first for each label, which is the one that counts. */
+/**
+ * A body's reference definitions, the first for each label, which is the one
+ * that counts. One starts a block (it follows a blank line, a heading, a rule, a
+ * code block or another one), and none is in a code block.
+ */
 function definitionsOf(body: string): Definition[] {
   const found = new Map<string, Definition>();
   let atStart = true;
+  let untitled = false; // the line before is a definition, whose title may follow
+  let fence = "";
+  let item: { indent: number; content: number; blank: boolean } | null = null;
   for (let at = 0, next: number; at < body.length; at = next + 1) {
     next = body.indexOf("\n", at);
     if (next < 0) next = body.length;
     const line = body.slice(at, next);
+    const hadTitle = untitled && definitionTitle.test(line);
+    untitled = false;
+    if (fence) {
+      const end = fenceEnd.exec(line)?.[1];
+      atStart = end !== undefined && end[0] === fence[0] && end.length >= fence.length;
+      if (atStart) fence = "";
+      continue;
+    }
+    if (line.trim() === "") {
+      atStart = true;
+      if (item) item.blank = true;
+      continue;
+    }
+    const isRule = rule.test(line);
+    const indent = line.search(/[^ ]/);
+    // A list item's own code block is no bound here.
+    if (!item || (item.blank ? indent < item.content : indent <= item.indent)) {
+      const opened = isRule ? null : listItem.exec(line);
+      const opening = fenceStart.exec(line);
+      if (opened) item = { indent: opened[1]!.length, content: opened[0].length, blank: false };
+      else if (opening) {
+        item = null;
+        fence = opening[1]!;
+        continue;
+      } else if (item?.blank || isRule || heading.test(line)) item = null;
+    }
+    if (hadTitle) continue;
     const match: RegExpExecArray | null = atStart ? definition.exec(line) : null;
-    const label = match ? labelKey(match[1]!) : "";
-    if (match && !found.has(label)) found.set(label, { label, line, at });
-    atStart = match !== null || beforeDefinition.test(line) || (atStart && definitionTitle.test(line));
+    if (match) {
+      const label = labelKey(match[1]!);
+      if (label && !found.has(label)) found.set(label, { label, line, at });
+      untitled = match[2] === undefined;
+    } else atStart = isRule || heading.test(line);
   }
   return [...found.values()];
 }
@@ -150,8 +191,8 @@ function definitionsOf(body: string): Definition[] {
 /** A heading between the definitions put before a body's start, whose own text must not show, and that start. */
 const startMark = "\uE000";
 
-/** An image whose data goes on past the lines parsed, which so far reads as text. */
-const openImage = /!?\[[^[\]]*]\(\s*<?data:/i;
+/** In the text, an image (or a link) whose data goes on past the lines parsed, after its alternative text. */
+const openData = /]\(\s*<?(?:data:|$)/i;
 
 /**
  * The text of a markdown body's start, as the reading pane renders it. The parser
@@ -185,8 +226,8 @@ function markdownText(body: string): Line {
     const line = new Line();
     blockText(blocks.slice(mark + 1), line);
     if (!cut) return line;
-    const open = line.text.search(openImage);
-    if (open >= 0) line.text = line.text.slice(0, open);
+    const open = line.text.search(openData);
+    if (open >= 0) line.text = line.text.slice(0, Math.max(0, line.text.lastIndexOf(line.text.includes("![") ? "![" : "[", open)));
     best = line;
     if (line.text.length >= enoughText || line.images >= enoughText || count >= mostLines) return line;
   }
