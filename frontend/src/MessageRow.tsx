@@ -3,10 +3,11 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
-import { memo } from "react";
-import { MessageMenu, previewText } from "./MessageCard";
+import { memo, useMemo } from "react";
+import { MessageMenu } from "./MessageCard";
 import { type App, type Message } from "./mygo";
 import { useT } from "./i18n";
+import { previewText } from "./preview";
 import { AppAvatar } from "./Sidebar";
 
 /** How a click selects: this message only, adding or removing it (Ctrl/⌘), or up to it (Shift). */
@@ -54,7 +55,7 @@ export const MessageRow = memo(function MessageRow({
   const t = useT();
   const title = msg.title || app?.name || t.message;
   const meta = [app?.name, serverName].filter(Boolean).join(" · ");
-  const preview = previewText(msg.body);
+  const preview = useMemo(() => previewText(msg.body, msg.markdown), [msg.body, msg.markdown]);
   return (
     <MessageMenu msg={msg} deleting={deleting} onDelete={onDelete} bulkCount={bulkCount} onBulkRead={onBulkRead} onBulkDelete={onBulkDelete}>
       <HStack
