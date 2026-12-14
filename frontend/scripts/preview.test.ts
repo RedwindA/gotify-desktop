@@ -64,12 +64,12 @@ describe("previewText", () => {
   });
 
   test("reads a long body whole, as the reading pane does", () => {
-    const first = "word ".repeat(700).trim();
-    expect(previewText(`${first} [the ${"long ".repeat(400)}log](https://example.com/x) tail`, true)).toBe(`${first} the ${"long ".repeat(400)}log tail`);
+    const first = "word ".repeat(200).trim();
+    expect(previewText(`${first} [the ${"long ".repeat(100)}log](https://example.com/${"x".repeat(5000)}) tail`, true)).toBe(`${first} the ${"long ".repeat(100)}log tail`);
     expect(previewText(`Thresholds: [cpu](<80%) ok, [mem](>90%) alert`, true)).toBe("Thresholds: [cpu](<80%) ok, mem alert");
   });
 
-  test("keeps the text of a body past the parsed size, without its image data", () => {
+  test("keeps the text of a large body, without its image data", () => {
     const huge = `data:image/png;base64,${"AAAA".repeat(100000)}`;
     expect(previewText(`![plot](${huge})\n\nBackup complete`, true)).toBe("Backup complete");
     expect(previewText(`Backup complete\n\n![plot](${huge})`, true)).toBe("Backup complete");
@@ -80,7 +80,7 @@ describe("previewText", () => {
     expect(words).not.toMatch(/[[\]()]/);
   });
 
-  test("keeps any kind of image data out of a body past the parsed size", () => {
+  test("keeps any kind of image data out of a large body", () => {
     const size = 300 * 1024;
     const svg = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'>${"<rect x='1' y='2' fill='rgb(0,0,0)'/>".repeat(size / 36)}</svg>`;
     const encoded = `data:image/svg+xml,%3Csvg%3E${"%3Crect%20fill='rgb(0,0,0)'/%3E".repeat(size / 31)}%3C/svg%3E`;
@@ -90,20 +90,21 @@ describe("previewText", () => {
       const kind = data.slice(0, 30);
       expect(previewText(`![chart](${data})\n\nCPU normal`, true), kind).toBe("CPU normal");
       expect(previewText(`CPU normal\n\n![chart](${data})`, true), kind).toBe("CPU normal");
-      expect(previewText(`![chart](<${data}>)\n\nCPU normal`, true), kind).toBe("CPU normal");
+      // Angle brackets hold no "<" or line break: the parser, and so the reading pane, takes that as text.
+      if (!/[<\n]/.test(data)) expect(previewText(`![chart](<${data}>)\n\nCPU normal`, true), kind).toBe("CPU normal");
     }
     const png = `data:image/png;base64,${"AAAA".repeat(size / 4)}`;
     expect(previewText(`![plot][p]\n\nBackup complete\n\n[p]: ${png}`, true)).toBe("Backup complete");
     expect(previewText(`![plot][p]\n\nBackup complete\n\n[p]: ${png} "the plot"`, true)).toBe("Backup complete");
   });
 
-  test("keeps readable long text in a body past the parsed size", () => {
+  test("keeps readable long text in a large body", () => {
     const url = `https://example.com/${"a".repeat(1200)}`;
     const preview = previewText(`See ${url} now\n\n${"log line\n".repeat(40000)}`, true);
     expect(preview.startsWith(`See ${url} now log line`)).toBe(true);
   });
 
-  test("keeps long log lines and paragraphs past the parsed size as the reading pane does", () => {
+  test("keeps long log lines and paragraphs of a large body as the reading pane does", () => {
     const tail = "log line\n".repeat(40000);
     const error = `[ERROR]: ${"word ".repeat(300).trim()}`;
     expect(previewText(`${error}\n${tail}`, true).startsWith(error)).toBe(true);
@@ -175,6 +176,96 @@ describe("previewText", () => {
     const start = performance.now();
     previewText(body, true);
     expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  describe("with an image of hundreds of kilobytes", () => {
+    const png = `data:image/png;base64,${"AAAA".repeat(67000)}`;
+
+    test("reads a title with an unbalanced parenthesis", () => {
+      expect(previewText(`![chart](${png} "Distribution (0, 10]")\n\nCPU normal`, true)).toBe("CPU normal");
+      expect(previewText(`CPU normal\n\n![chart](${png} "Distribution (0, 10]")`, true)).toBe("CPU normal");
+    });
+
+    test("keeps a log line that looks like a definition", () => {
+      const line = `[ERROR]: Backup failed for ${"orders, ".repeat(150)}`;
+      expect(previewText(`${line}\n\n![](${png})`, true)).toBe(line.trim());
+    });
+
+    test("reads definitions after one whose title is on the next line", () => {
+      const body = `[doc]: https://example.org\n  "Full log"\n[p]: ${png}\n\n![chart][p] Backup complete`;
+      expect(previewText(body, true)).toBe("Backup complete");
+    });
+
+    test("reads a definition after a long text", () => {
+      expect(previewText(`![chart][p] Backup complete\n\n${"log line\n".repeat(40000)}\n[p]: ${png}`, true).startsWith("Backup complete log line")).toBe(true);
+    });
+  });
+
+  test("keeps the start of a long line after an image or a rule", () => {
+    const line = `Backup complete: ${"word ".repeat(60000)}`;
+    expect(previewText(`---\n\n${line}`, true).startsWith("Backup complete: word word")).toBe(true);
+    expect(previewText(`![](https://example.com/x.png)\n\n${line}`, true).startsWith("Backup complete: word word")).toBe(true);
+  });
+
+  test("limits the text it returns, not what it reads", () => {
+    for (const markdown of [true, false]) {
+      const preview = previewText("word ".repeat(60000), markdown);
+      expect(preview.length).toBeLessThanOrEqual(2000);
+      expect(preview.length).toBeGreaterThan(1900);
+      // No half of an emoji at the end.
+      expect(previewText(`a${"\u{1F600}".repeat(2000)}`, markdown)).toBe(`a${"\u{1F600}".repeat(999)}`);
+    }
+    // Blocks without text take no room.
+    expect(previewText(`${"---\n\n".repeat(5000)}Backup complete`, true)).toBe("Backup complete");
+  });
+
+  test("shows links in angle brackets without them, as the reading pane does", () => {
+    expect(previewText("Build failed: <https://ci.example.com/job/42>", true)).toBe("Build failed: https://ci.example.com/job/42");
+    expect(previewText("Contact <ops@example.com> or **<mailto:a@b.co>** now", true)).toBe("Contact ops@example.com or mailto:a@b.co now");
+    expect(previewText("run `curl <https://a.example>` if a <b and c> d", true)).toBe("run curl <https://a.example> if a <b and c> d");
+    expect(previewText("Contact <mailto:root> for help", true)).toBe("Contact <mailto:root> for help");
+  });
+
+  // Where a line leaves out its item's or quote's markers, the parser reads that item or quote again.
+  test("stays fast on lists and quotes that the parser reads over and over", () => {
+    const stairs = Array.from({ length: 5000 }, (_, i) => `${">".repeat((i % 100) + 1)} a`).join("\n");
+    const bodies = [
+      `- Disk report\n${"web1\n  - disk 80%\n".repeat(4000)}`,
+      `* Changes\n${"commit 1\n * file1.ts\n".repeat(4000)}`,
+      `- a\n  - b\n${"  lazy\n    - c\n".repeat(4000)}`,
+      `> 1. job1\n${"failed\n> 1. job1\n".repeat(4000)}`,
+      "> some log line here\n>> some log line here\n>>> some log line here\n".repeat(2000),
+      `${"- ".repeat(99)}a\n${"a\n".repeat(60000)}`,
+      `- a\n${"  - b\n\t- c\n".repeat(4000)}`,
+      "> - note\n2. step two\n".repeat(4000),
+      "> one long line\r\nwrapped\r\n>\r\n".repeat(4000),
+      "> - job\n    # comment\n".repeat(4000),
+      `- - a\n${"  - b\n x\n".repeat(4000)}`,
+      `1765670400. a\n${"  - b\nlazy\n".repeat(4000)}`,
+      // Fast at first, then slow.
+      `${"log line [ok]\n".repeat(8000)}\n- Disk report\n${"web1\n  - disk 80%\n".repeat(4000)}`,
+      stairs,
+    ];
+    for (const body of bodies) {
+      const start = performance.now();
+      const preview = previewText(body, true);
+      expect(performance.now() - start, body.slice(0, 30)).toBeLessThan(1000);
+      expect(preview, body.slice(0, 30)).not.toBe("");
+    }
+    // V8 runs out of stack in the parser here; the line falls back to the text by patterns.
+    expect(previewText(`- Backup log\n${"  ok\n".repeat(130000)}`, true)).toContain("Backup log ok ok");
+  });
+
+  test("parses ordinary long lists and quotes in full", () => {
+    const snapshot = `![snapshot](data:image/png;base64,${"AAAA".repeat(75000)})`;
+    const log = Array.from({ length: 400 }, (_, i) => `> cmd ${i}\n>\noutput line of the command ${i} with text`).join("\n");
+    expect(previewText(`Job my_app failed:\n\`\`\`\n${log}\n\`\`\`\nSee run_42`, true)).toBe("Job my_app failed: See run_42");
+    expect(previewText(`* * * * * /usr/local/bin/check_disk\n${snapshot}`, true)).toBe("/usr/local/bin/check_disk");
+    expect(previewText(`Report for my_app\n- - - - -\n${snapshot}\nBuild done`, true)).toBe("Report for my_app Build done");
+    expect(previewText(`- Camera front_door ${snapshot}\n  - zone_a\nscore 0.9`, true)).toBe("Camera front_door zone_a score 0.9");
+    const item = "- run snake\\_case on [web1](https://example.com/1)\n  - disk 80%\n  wrapped line\n";
+    expect(previewText(item.repeat(3000), true).startsWith("run snake_case on web1 disk 80% wrapped line run snake_case")).toBe(true);
+    expect(previewText("> quoted snake\\_case\nand on\n\n".repeat(3000), true).startsWith("quoted snake_case and on quoted snake_case")).toBe(true);
   });
 
   test("leaves plain bodies as they are", () => {

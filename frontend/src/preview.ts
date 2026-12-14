@@ -1,165 +1,65 @@
 import { parseMarkdown, type BlockNode, type InlineNode } from "@astryxdesign/core/Markdown/parser";
+import { withoutLinkBrackets } from "./links";
 
-/**
- * The most of a markdown body that is parsed. Astryx parses a body in time
- * linear in its length (about 6-35ms a megabyte), so the list reads the whole
- * body, as the reading pane does, short of one far past any message's text.
- */
-const maxParsed = 256 * 1024;
+/** The most text a preview holds, far past what its row shows. */
+const maxPreview = 2000;
 
-/** A destination at least this long is no address to read: an image's data, say. */
-const longDestination = 1000;
+/** One line of text, its whitespace collapsed, that takes no more once it is full. */
+class Line {
+  text = "";
 
-/** What may follow a definition's destination on its line: a title. */
-const definitionTail = /^(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$/;
-
-/**
- * Where the destination of a reference definition lies in a line that has the
- * shape of one, as Astryx reads it (`[id]: dest "title"`, no `^` label), else null.
- */
-function definitionDestination(line: string): [number, number] | null {
-  let i = 0;
-  while (i < 3 && line[i] === " ") i++;
-  if (line[i] !== "[" || line[i + 1] === "^") return null;
-  // The label ends at its first unescaped "]", which ":" follows.
-  let label = i + 1;
-  while (label < line.length && line[label] !== "]") label += line[label] === "\\" ? 2 : 1;
-  if (label === i + 1 || label - i > 1000 || line[label + 1] !== ":") return null;
-  let from = label + 2;
-  while (line[from] === " " || line[from] === "\t") from++;
-  let to: number;
-  if (line[from] === "<") {
-    to = line.indexOf(">", from) + 1;
-    if (to === 0) return null;
-  } else {
-    to = from;
-    while (to < line.length && line[to] !== " " && line[to] !== "\t") to++;
+  get full() {
+    return this.text.length >= maxPreview;
   }
-  return to > from && definitionTail.test(line.slice(to)) ? [from, to] : null;
-}
 
-const fenceLine = /^ {0,3}(`{3,}|~{3,})/;
-const headingOrBreak = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
-
-/**
- * The lines with the destination of each long reference definition made `x`.
- * Like the parser, it takes a definition only where a block may start: first,
- * after a blank line, a definition, a heading, a rule or a closed fence (never
- * inside a paragraph, where `[request]: {…}` is text).
- */
-function withoutLongDefinitions(lines: string[]): string[] {
-  let atBoundary = true;
-  let fence = "";
-  return lines.map((line) => {
-    if (fence) {
-      const close = fenceLine.exec(line);
-      if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length && line.trim() === close[0].trim()) {
-        fence = "";
-        atBoundary = true;
-      }
-      return line;
-    }
-    const open = fenceLine.exec(line);
-    if (open) {
-      fence = open[1]!;
-      atBoundary = false;
-      return line;
-    }
-    if (line.trim() === "") {
-      atBoundary = true;
-      return line;
-    }
-    const destination = atBoundary ? definitionDestination(line) : null;
-    if (destination) {
-      const [from, to] = destination;
-      return to - from >= longDestination ? `${line.slice(0, from)}x${line.slice(to)}` : line;
-    }
-    atBoundary = headingOrBreak.test(line);
-    return line;
-  });
-}
-
-/** Whether a blank line starts just past the line break at `i`. */
-function blankLineAfter(src: string, i: number): boolean {
-  let j = i + 1;
-  while (src[j] === " " || src[j] === "\t" || src[j] === "\r") j++;
-  return j >= src.length || src[j] === "\n";
-}
-
-/**
- * The body with each long link or image destination made `x`, so that what is
- * left is the text (and short of `maxParsed`, or cut where no destination spans
- * the cut). An inline destination runs from its `](` to the `)` that closes it,
- * over spaces and line breaks (a data image may be wrapped), but not over a blank
- * line. One pass: each `(` is matched to its `)` with a stack.
- */
-function withoutLongDestinations(body: string): string {
-  const src = withoutLongDefinitions(body.replace(/\r\n?/g, "\n").split("\n")).join("\n");
-  const cuts: [number, number][] = [];
-  const open: number[] = [];
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    // An escape escapes no line break: a line may end in a backslash (a hard break, a path).
-    if (c === "\\" && src[i + 1] !== "\n") i++;
-    else if (c === "(") open.push(i);
-    else if (c === ")") {
-      const from = open.pop();
-      if (from !== undefined && src[from - 1] === "]" && i - from - 1 >= longDestination) cuts.push([from + 1, i]);
-    } else if (c === "\n" && open.length > 0 && blankLineAfter(src, i)) open.length = 0;
+  add(text: string) {
+    if (this.full) return;
+    const piece = text.replace(/\s+/g, " ");
+    // Spaces between blocks without text do not add up.
+    this.text += this.text === "" || this.text.endsWith(" ") ? piece.trimStart() : piece;
   }
-  if (cuts.length === 0) return src;
-  // An inner destination closes before the one around it: keep the outer ones.
-  cuts.sort((a, b) => a[0] - b[0]);
-  const parts: string[] = [];
-  let last = 0;
-  for (const [from, to] of cuts) {
-    if (from < last) continue;
-    parts.push(src.slice(last, from), "x");
-    last = to;
+
+  toString() {
+    let text = this.text;
+    if (text.length > maxPreview) {
+      // Not between the halves of a surrogate pair (an emoji).
+      const last = text.charCodeAt(maxPreview - 1);
+      text = text.slice(0, last >= 0xd800 && last <= 0xdbff ? maxPreview - 1 : maxPreview);
+    }
+    return text.trim();
   }
-  parts.push(src.slice(last));
-  return parts.join("");
 }
 
-/**
- * The blocks of a markdown body. A body above `maxParsed` loses its long
- * destinations, then, still long, is cut at a line break, else at a space.
- */
-function bodyBlocks(body: string): BlockNode[] {
-  if (body.length <= maxParsed) return parseMarkdown(body);
-  const src = withoutLongDestinations(body);
-  if (src.length <= maxParsed) return parseMarkdown(src);
-  let cut = src.lastIndexOf("\n", maxParsed);
-  if (cut <= 0) cut = src.lastIndexOf(" ", maxParsed);
-  return parseMarkdown(src.slice(0, cut > 0 ? cut : maxParsed));
-}
-
-function inlineText(nodes: InlineNode[], out: string[]) {
+function inlineText(nodes: InlineNode[], out: Line, inLink = false) {
   for (const node of nodes) {
+    if (out.full) return;
     switch (node.type) {
       case "text":
         // Escapes and character references come decoded.
-        out.push(node.content);
+        out.add(inLink ? node.content : withoutLinkBrackets(node.content));
         break;
       case "code":
-        out.push(node.content);
+        out.add(node.content);
         break;
       case "bold":
       case "italic":
       case "strikethrough":
+        inlineText(node.children, out, inLink);
+        break;
       case "link":
-        inlineText(node.children, out);
+        inlineText(node.children, out, true);
         break;
       case "break":
-        out.push(" ");
+        out.add(" ");
         break;
       // Images and citations have no text in the line.
     }
   }
 }
 
-function blockText(blocks: BlockNode[], out: string[]) {
+function blockText(blocks: BlockNode[], out: Line) {
   for (const block of blocks) {
+    if (out.full) return;
     switch (block.type) {
       case "heading":
       case "paragraph":
@@ -169,30 +69,87 @@ function blockText(blocks: BlockNode[], out: string[]) {
         blockText(block.children, out);
         break;
       case "list":
-        for (const item of block.items) blockText(item.children, out);
+        for (const item of block.items) {
+          if (out.full) return;
+          blockText(item.children, out);
+        }
         break;
       case "table":
-        for (const cell of [...block.headers, ...block.rows.flat()]) {
-          inlineText(cell.children, out);
-          out.push(" ");
+        for (const row of [block.headers, ...block.rows]) {
+          if (out.full) return;
+          for (const cell of row) {
+            inlineText(cell.children, out);
+            out.add(" ");
+          }
         }
         break;
       // Code blocks, rules and images have no text in the line.
     }
-    out.push(" ");
+    out.add(" ");
   }
+}
+
+/** A body up to this long is parsed without a trial. */
+const noTrial = 2048;
+
+/** The milliseconds that trials may take before a body counts as slow. */
+const trialTime = 200;
+
+/**
+ * Whether the parser is too slow on a body for a row of the list. Its time
+ * mostly follows the length, but it reads some lists and quotes again for every
+ * few lines (36KB can take seconds, 1MB all memory). Only lines without a blank
+ * one between them add up so, and which do is up to the parser. So this parses
+ * ever longer starts of each such run, and gives up once that took too long,
+ * well before the rest could take much longer. The trials are only timed: what
+ * a cut leaves of an image never shows.
+ */
+function isSlowToParse(body: string): boolean {
+  if (body.length <= noTrial) return false;
+  const start = performance.now();
+  for (const run of body.split(/\n[ \t\r]*\n/)) {
+    for (let size = noTrial, end = 0; end < run.length; size = end * 1.25) {
+      end = run.indexOf("\n", size) + 1 || run.length;
+      parseMarkdown(run.slice(0, end));
+      if (performance.now() - start > trialTime) return true;
+    }
+  }
+  return false;
+}
+
+/** The text of a body by patterns alone, for one the parser cannot take: roughly what it renders. */
+function roughText(body: string): string {
+  return body
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/!\[[^\]]*]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)]\([^)]*\)/g, "$1")
+    .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ")
+    .replace(/\s*\|\s*/g, " ")
+    .replace(/[#*_>]+/g, "");
+}
+
+function markdownText(body: string, out: Line) {
+  try {
+    if (!isSlowToParse(body)) return blockText(parseMarkdown(body), out);
+  } catch {
+    // The parser runs out of stack on an item of some 125,000 lines. One
+    // message must not take the list down with it.
+  }
+  out.add(roughText(body));
 }
 
 /**
  * One line of a body for the list. Markdown shows the text it renders, without
  * its markers and escapes (`snake\_case` reads snake_case); a plain body shows as it is.
+ *
+ * The body is parsed whole, as the reading pane does, and only the text taken
+ * from it is limited: a cut or a rewrite of the markdown itself can leave half
+ * an image's data as text.
  */
 export function previewText(body: string, markdown: boolean): string {
-  let text = body;
-  if (markdown) {
-    const out: string[] = [];
-    blockText(bodyBlocks(body), out);
-    text = out.join("");
-  }
-  return text.replace(/\s+/g, " ").trim();
+  const line = new Line();
+  if (markdown) markdownText(body, line);
+  else line.add(body);
+  return line.toString();
 }
