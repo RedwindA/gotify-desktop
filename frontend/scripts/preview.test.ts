@@ -103,8 +103,29 @@ describe("previewText", () => {
     expect(preview.startsWith(`See ${url} now log line`)).toBe(true);
   });
 
+  test("keeps long log lines and paragraphs past the parsed size as the reading pane does", () => {
+    const tail = "log line\n".repeat(40000);
+    const error = `[ERROR]: ${"word ".repeat(300).trim()}`;
+    expect(previewText(`${error}\n${tail}`, true).startsWith(error)).toBe(true);
+    const footnote = `[^1]: ${"word ".repeat(300).trim()}`;
+    expect(previewText(`${footnote}\n${tail}`, true).startsWith(footnote)).toBe(true);
+    // Windows line endings: a broken link does not reach past the blank line.
+    const backup = "Backup complete for host web1. ".repeat(40).trim();
+    const crlf = `Uploaded [report](https://x.example/r\r\n\r\n${backup}\r\n\r\n1) next step\r\n${"log line\r\n".repeat(30000)}`;
+    expect(previewText(crlf, true)).toContain(backup);
+    const spaces = `Uploaded [report](https://x.example/r\n${" ".repeat(100)}\n${backup}\n\n1) next step\n${tail}`;
+    expect(previewText(spaces, true)).toContain(backup);
+    const wrapped = `data:image/png;base64,${"QUFB".repeat(19).concat("\r\n").repeat(5000)}`;
+    expect(previewText(`![plot](${wrapped})\r\n\r\nCPU normal`, true)).toBe("CPU normal");
+  });
+
   test("stays fast on large bodies of long runs and unclosed parentheses", () => {
-    const runs = `${"a".repeat(999)}\n`.repeat(1000) + "](x ( ".repeat(100000) + `${"/".repeat(500)} `.repeat(2000);
+    const runs =
+      `${"a".repeat(999)}\n`.repeat(1000) +
+      "](x ( ".repeat(100000) +
+      `${"/".repeat(500)} `.repeat(2000) +
+      `[x]:${" ".repeat(994)}\n`.repeat(1000) +
+      `[x]:${"\t".repeat(994)}x\n`.repeat(1000);
     expect(runs.length).toBeGreaterThan(256 * 1024);
     const start = performance.now();
     previewText(runs, true);

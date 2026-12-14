@@ -10,8 +10,40 @@ const maxParsed = 256 * 1024;
 /** A destination at least this long is no address to read: an image's data, say. */
 const longDestination = 1000;
 
-/** A reference definition's destination (and title) at least `longDestination` long. */
-const longReference = new RegExp(`^( {0,3}\\[[^\\]\\n]+\\]:[ \\t]*)[^\\n]{${longDestination},}`, "gm");
+/** What may follow a definition's destination on its line: a title. */
+const definitionTail = /^(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$/;
+
+/**
+ * The line with its destination made `x`, when it is a reference definition, as
+ * Astryx reads one (`[id]: dest "title"`, no `^` label), with a long destination.
+ * Any other line, such as a long log line `[ERROR]: …`, stays as it is.
+ */
+function shortenedDefinition(line: string): string {
+  let i = 0;
+  while (i < 3 && line[i] === " ") i++;
+  if (line[i] !== "[" || line[i + 1] === "^") return line;
+  const label = line.indexOf("]:", i + 2);
+  if (label < 0) return line;
+  let from = label + 2;
+  while (line[from] === " " || line[from] === "\t") from++;
+  let to: number;
+  if (line[from] === "<") {
+    to = line.indexOf(">", from) + 1;
+    if (to === 0) return line;
+  } else {
+    to = from;
+    while (to < line.length && line[to] !== " " && line[to] !== "\t") to++;
+  }
+  if (to - from < longDestination || !definitionTail.test(line.slice(to))) return line;
+  return `${line.slice(0, from)}x${line.slice(to)}`;
+}
+
+/** Whether a blank line starts just past the line break at `i`. */
+function blankLineAfter(src: string, i: number): boolean {
+  let j = i + 1;
+  while (src[j] === " " || src[j] === "\t" || src[j] === "\r") j++;
+  return j >= src.length || src[j] === "\n";
+}
 
 /**
  * The body with each long link or image destination made `x`, so that what is
@@ -21,7 +53,11 @@ const longReference = new RegExp(`^( {0,3}\\[[^\\]\\n]+\\]:[ \\t]*)[^\\n]{${long
  * line. One pass: each `(` is matched to its `)` with a stack.
  */
 function withoutLongDestinations(body: string): string {
-  const src = body.replace(longReference, "$1x");
+  const src = body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => (line.length >= longDestination && line.includes("]:") ? shortenedDefinition(line) : line))
+    .join("\n");
   const cuts: [number, number][] = [];
   const open: number[] = [];
   for (let i = 0; i < src.length; i++) {
@@ -31,7 +67,7 @@ function withoutLongDestinations(body: string): string {
     else if (c === ")") {
       const from = open.pop();
       if (from !== undefined && src[from - 1] === "]" && i - from - 1 >= longDestination) cuts.push([from + 1, i]);
-    } else if (c === "\n" && open.length > 0 && /^\n[ \t]*\n/.test(src.slice(i, i + 64))) open.length = 0;
+    } else if (c === "\n" && open.length > 0 && blankLineAfter(src, i)) open.length = 0;
   }
   if (cuts.length === 0) return src;
   // An inner destination closes before the one around it: keep the outer ones.
