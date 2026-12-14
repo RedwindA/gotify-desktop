@@ -115,6 +115,10 @@ describe("previewText", () => {
     expect(previewText(crlf, true)).toContain(backup);
     const spaces = `Uploaded [report](https://x.example/r\n${" ".repeat(100)}\n${backup}\n\n1) next step\n${tail}`;
     expect(previewText(spaces, true)).toContain(backup);
+    const slash = `Uploaded [report](https://x.example/r\nSaved to D:\\backups\\\n\n${backup}\n1) next step\n${tail}`;
+    expect(previewText(slash, true)).toContain(backup);
+    const token = `eyJ${"a".repeat(1500)}`;
+    expect(previewText(`[2026-12-14 03:00] [api]: ${token}\n${tail}`, true)).toContain(token);
     const wrapped = `data:image/png;base64,${"QUFB".repeat(19).concat("\r\n").repeat(5000)}`;
     expect(previewText(`![plot](${wrapped})\r\n\r\nCPU normal`, true)).toBe("CPU normal");
   });

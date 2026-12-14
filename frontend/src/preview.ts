@@ -22,8 +22,10 @@ function shortenedDefinition(line: string): string {
   let i = 0;
   while (i < 3 && line[i] === " ") i++;
   if (line[i] !== "[" || line[i + 1] === "^") return line;
-  const label = line.indexOf("]:", i + 2);
-  if (label < 0) return line;
+  // The label ends at its first unescaped "]", which ":" follows.
+  let label = i + 1;
+  while (label < line.length && line[label] !== "]") label += line[label] === "\\" ? 2 : 1;
+  if (label === i + 1 || label - i > 1000 || line[label + 1] !== ":") return line;
   let from = label + 2;
   while (line[from] === " " || line[from] === "\t") from++;
   let to: number;
@@ -62,7 +64,8 @@ function withoutLongDestinations(body: string): string {
   const open: number[] = [];
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
-    if (c === "\\") i++;
+    // An escape escapes no line break: a line may end in a backslash (a hard break, a path).
+    if (c === "\\" && src[i + 1] !== "\n") i++;
     else if (c === "(") open.push(i);
     else if (c === ")") {
       const from = open.pop();
