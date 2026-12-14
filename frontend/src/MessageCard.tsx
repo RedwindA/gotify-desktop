@@ -17,20 +17,6 @@ export function openMessageLink(href: string) {
   void Desktop.openURL(href).catch(() => {});
 }
 
-/** One line for the list: images and links become their text, and markdown markers go. */
-export function previewText(body: string): string {
-  return body
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[[^\]]*]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]*)]\([^)]*\)/g, "$1")
-    .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ")
-    .replace(/\s*\|\s*/g, " ")
-    .replace(/[#*_>]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /** A link in a message body, plain or markdown, which opens in the default app. */
 function MessageLink({ href, children }: { href: string; children: ReactNode }) {
   return (
