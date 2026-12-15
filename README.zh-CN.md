@@ -38,7 +38,13 @@ WebUI 仍然更擅长的地方：不用安装，任何有浏览器的设备都�
 
 ## 安装
 
-在 [Releases](../../releases) 下载对应系统的安装包：Windows 用 setup `.exe`，macOS 用 `.dmg`，Linux 用 `.deb`、`.AppImage`，或 `.tar.gz` 配合 `install.sh`。AppImage（x86_64）和其他 Linux 安装包一样使用系统的 GTK 3、WebKitGTK 4.1，托盘图标还需要 libayatana-appindicator3（Debian 和 Ubuntu 上是 `libwebkit2gtk-4.1-0` 和 `libayatana-appindicator3-1`）。用 `chmod +x` 或在文件管理器的属性里把它设为可执行。应用不会自己更新 AppImage：由 AppImageUpdate 或 Gear Lever 等管理工具更新。
+在 [Releases](../../releases) 下载对应系统的安装包。Windows 用 setup `.exe`，macOS 用 `.dmg`，Linux 用 `.deb`、`.AppImage`，或 `.tar.gz` 配合 `install.sh`。
+
+**AppImage（x86_64）** 使用系统的 GTK 3 和 WebKitGTK 4.1，托盘图标还需要 libayatana-appindicator3。Debian 和 Ubuntu 用户可安装 `libwebkit2gtk-4.1-0` 和 `libayatana-appindicator3-1`。
+
+- 用 `chmod +x Gotify-Desktop-linux-x86_64.AppImage` 或在文件管理器的属性里把文件设为可执行。
+- 没有 FUSE 时，可用 `./Gotify-Desktop-linux-x86_64.AppImage --appimage-extract-and-run` 手动启动。**开机启动**不会保留这个参数。
+- 应用不会自行更新 AppImage，请用 AppImageUpdate 或 Gear Lever 更新。启用「开机启动」后，请保留原文件名和位置，确保登录时能启动更新后的版本。
 
 安装包没有签名，第一次打开时系统会警告：
 

@@ -102,8 +102,9 @@ jobs:
           for arch in amd64 arm64; do
             mv "build/windows-$arch/gotify-desktop-setup-$VERSION-$arch.exe" "dist/Gotify-Desktop-$VERSION-windows-$arch-setup.exe"
           done
-          # Its update information finds the .zsync by this name.
-          .github/scripts/appimage.sh "build/linux-amd64/gotify-desktop-$VERSION-linux-amd64.tar.gz" "dist/Gotify-Desktop-$VERSION-linux-x86_64.AppImage"
+          # AppImageUpdate uses the new file's name. Keep it stable so the
+          # path saved by Start at login still launches the updated app.
+          .github/scripts/appimage.sh "build/linux-amd64/gotify-desktop-$VERSION-linux-amd64.tar.gz" "dist/Gotify-Desktop-linux-x86_64.AppImage"
           # The manifests and install.sh find the archives and deltas by
           # their names: keep mygo's.
           for target in windows-amd64 windows-arm64 linux-amd64; do

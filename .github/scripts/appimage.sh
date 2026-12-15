@@ -25,8 +25,8 @@ tool_url=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appima
 tool_sha256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
 runtime_url=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
-# Releases name it Gotify-Desktop-<version>-linux-x86_64.AppImage.
-update_info='gh-releases-zsync|RedwindA|gotify-desktop|latest|Gotify-Desktop-*-linux-x86_64.AppImage.zsync'
+# Match the stable filename in release.yml.
+update_info='gh-releases-zsync|RedwindA|gotify-desktop|latest|Gotify-Desktop-linux-x86_64.AppImage.zsync'
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
