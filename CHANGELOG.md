@@ -2,6 +2,10 @@
 
 The section of each version is used for the update window and GitHub Release notes.
 
+## 0.3.14
+
+- Gotify Desktop is now available as a single AppImage for Linux (x86_64). Make it executable and open it directly. Use AppImageUpdate or Gear Lever to keep it up to date.
+
 ## 0.3.13
 
 - In a wide window, drag the divider between the message list and the reading pane to resize the list. The app remembers the width and leaves room for the reading pane's actions.
