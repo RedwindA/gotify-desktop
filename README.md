@@ -38,7 +38,13 @@ What the web UI still does better: it needs no install, works from any device wi
 
 ## Installing
 
-Download the package for your system from [Releases](../../releases): the setup `.exe` for Windows, the `.dmg` for macOS, the `.deb` or the `.tar.gz` with `install.sh` for Linux.
+Download the package for your system from [Releases](../../releases). Use the setup `.exe` for Windows, the `.dmg` for macOS, or the `.deb`, `.AppImage` or `.tar.gz` with `install.sh` for Linux.
+
+The **AppImage (x86_64)** uses the system's GTK 3 and WebKitGTK 4.1. The tray icon also needs libayatana-appindicator3. On Debian and Ubuntu, install `libwebkit2gtk-4.1-0` and `libayatana-appindicator3-1`.
+
+- Make the file executable with `chmod +x Gotify-Desktop-linux-x86_64.AppImage` or in the file manager's properties.
+- Without FUSE, run `./Gotify-Desktop-linux-x86_64.AppImage --appimage-extract-and-run` manually. **Start at login** does not save this flag.
+- Gotify Desktop does not update the AppImage itself. Use AppImageUpdate or Gear Lever. If you use **Start at login**, keep the original filename and location so the login entry keeps working.
 
 The builds are not signed, so the system warns the first time you open them:
 
