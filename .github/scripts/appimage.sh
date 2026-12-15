@@ -32,8 +32,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 
-curl -fsSL --proto '=https' --retry 3 --retry-all-errors -o appimagetool "$tool_url"
-curl -fsSL --proto '=https' --retry 3 --retry-all-errors -o runtime "$runtime_url"
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -o appimagetool "$tool_url"
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -o runtime "$runtime_url"
 sha256sum -c --strict --quiet - <<EOF
 $tool_sha256  appimagetool
 $runtime_sha256  runtime
