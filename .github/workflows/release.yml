@@ -138,4 +138,6 @@ jobs:
           python3 .github/scripts/release-notes.py "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           cd dist
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" --title "$GITHUB_REF_NAME" *
+          # A draft, for this version only: its manifests are signed again with
+          # the old update key before it is published (key rotation).
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" --title "$GITHUB_REF_NAME" *

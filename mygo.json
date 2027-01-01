@@ -1,7 +1,7 @@
 {
   "name": "Gotify Desktop",
   "identifier": "com.austin.gotifydesktop",
-  "version": "0.3.14",
+  "version": "0.3.15",
   "copyright": "Copyright © 2026 RedwindA",
   "devUrl": "http://localhost:5173",
   "devCommand": "bun run --cwd frontend dev",
@@ -10,7 +10,7 @@
   "bindings": "frontend/src/mygo.ts",
   "out": "build",
   "updates": {
-    "publicKey": "d0Z9PhnW+ou2fiElZpqN45zyO8VlQon0lx8F/aNoGAg=",
+    "publicKey": "dVkeChdonkbkC/xTGoOnvUyrpT7ozCfo+Y2SI1WfHlo=",
     "github": "RedwindA/gotify-desktop",
     "deltas": 1
   }

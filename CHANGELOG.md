@@ -2,6 +2,10 @@
 
 The section of each version is used for the update window and GitHub Release notes.
 
+## 0.3.15
+
+- Updates are now signed with a new key. Please install this version: 0.3.14 and earlier cannot install later versions automatically, and would need a manual download from GitHub.
+
 ## 0.3.14
 
 - Gotify Desktop is now available as a single AppImage for Linux (x86_64). Make it executable and open it directly. Use AppImageUpdate or Gear Lever to keep it up to date.
